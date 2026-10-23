@@ -1,0 +1,116 @@
+# ============================================================
+# Smart Data Agent 一键编排
+#   docker compose up -d --build      启动（API + 前端 + PostgreSQL）
+#   docker compose logs -f api        看后端日志
+#   docker compose down -v            停服务并清空数据卷
+#
+# 启动前请先：cp .env.example .env  并填入大模型 API Key
+# ============================================================
+
+services:
+  # ----------------------------------------------------------
+  # 会话历史 / 元数据存储
+  # 若想用 MySQL，把下方 db 换成 mysql:8.0 并调整 DATABASE_URL 即可
+  # MySQL: mysql+pymysql://agent:agent_pwd@db:3306/smart_agent?charset=utf8mb4
+  # ----------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    container_name: sdagent-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agent}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agent_pwd}
+      POSTGRES_DB: ${POSTGRES_DB:-smart_agent}
+      TZ: Asia/Shanghai
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agent} -d ${POSTGRES_DB:-smart_agent}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ----------------------------------------------------------
+  # 后端 API（FastAPI）
+  # ----------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: smart-data-agent:0.1.0
+    container_name: sdagent-api
+    command: >
+      uvicorn src.main:app --host 0.0.0.0 --port 8000
+      --proxy-headers --forwarded-allow-ips '*'
+    environment:
+      # ---- 大模型 ----
+      LLM_PROVIDER: ${LLM_PROVIDER:-deepseek}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.0}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-2048}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+      # ---- 存储 ----
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-agent}:${POSTGRES_PASSWORD:-agent_pwd}@db:5432/${POSTGRES_DB:-smart_agent}
+      # ---- 路径与限制 ----
+      UPLOAD_DIR: /app/data/uploads
+      CHART_DIR: /app/data/charts
+      KNOWLEDGE_DIR: /app/src/rag_knowledge/docs
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+      MAX_ROWS: ${MAX_ROWS:-100000}
+      SANDBOX_TIMEOUT: ${SANDBOX_TIMEOUT:-15}
+      SELF_CORRECT_MAX_ROUNDS: ${SELF_CORRECT_MAX_ROUNDS:-2}
+      RAG_RETRIEVER: ${RAG_RETRIEVER:-auto}
+      RAG_TOP_K: ${RAG_TOP_K:-3}
+      AGENT_MODE: ${AGENT_MODE:-planned}
+    volumes:
+      # 上传/图表/知识库挂到宿主机，方便审计与热更新文档
+      - ./data:/app/data
+      - ./src/rag_knowledge/docs:/app/src/rag_knowledge/docs
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  # ----------------------------------------------------------
+  # 前端（Streamlit）
+  # ----------------------------------------------------------
+  frontend:
+    image: smart-data-agent:0.1.0
+    container_name: sdagent-web
+    command: >
+      streamlit run frontend/app.py
+      --server.port 8501 --server.address 0.0.0.0
+      --server.headless true --browser.gatherUsageStats false
+    environment:
+      # 容器内通过服务名访问后端
+      API_BASE_URL: http://api:8000
+      FRONTEND_TIMEOUT: ${FRONTEND_TIMEOUT:-180}
+      UPLOAD_DIR: /app/data/uploads
+      CHART_DIR: /app/data/charts
+      LLM_PROVIDER: none
+      DATABASE_URL: sqlite:////app/data/web.db
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "${STREAMLIT_PORT:-8501}:8501"
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  db_data:
+    driver: local
