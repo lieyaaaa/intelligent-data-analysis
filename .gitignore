@@ -1,0 +1,49 @@
+# ---- 环境与密钥 ----
+.env
+.env.local
+*.key
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# ---- 测试与覆盖率 ----
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ---- uv ----
+# uv.lock 建议提交（保证可复现构建），故不忽略
+# uv.lock
+
+# ---- 运行时产物 ----
+data/uploads/*
+data/charts/*
+data/*.db
+data/*.sqlite3
+logs/*
+*.log
+
+# 保留目录占位文件
+!data/uploads/.gitkeep
+!data/charts/.gitkeep
+!logs/.gitkeep
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+.workbuddy/
+logs/
