@@ -1,49 +1,70 @@
-# ---- 环境与密钥 ----
-.env
-.env.local
-*.key
+# ========== 【强制：验收交付文件夹，不上传github】 ==========
+Acceptance/
+acceptance-demo/
 
-# ---- Python ----
+# ========== Python 通用 ==========
 __pycache__/
 *.py[cod]
-*.egg-info/
-.eggs/
+*$py.class
+*.so
+.Python
 build/
+develop-eggs/
 dist/
-.venv/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# 虚拟环境
 venv/
+.venv/
 env/
+.env/
 
-# ---- 测试与覆盖率 ----
-.pytest_cache/
+# 环境配置本地密钥、模型权重（本地Qwen模型文件严禁上传）
+.env
+.env.local
+*.bin
+*.gguf
+*.safetensors
+models/
+llm_weights/
+
+# 数据集（OCG-120、BIRD、Spider等本地数据集不上仓库）
+datasets/
+data/
+*.csv
+*.parquet
+*.xlsx
+*.xls
+*.sqlite
+*.db
+
+# 测试输出、覆盖率报告、日志
 .coverage
-coverage.xml
 htmlcov/
-.mypy_cache/
-.ruff_cache/
-
-# ---- uv ----
-# uv.lock 建议提交（保证可复现构建），故不忽略
-# uv.lock
-
-# ---- 运行时产物 ----
-data/uploads/*
-data/charts/*
-data/*.db
-data/*.sqlite3
-logs/*
+pytest-*.log
 *.log
+tmp/
+temp/
 
-# 保留目录占位文件
-!data/uploads/.gitkeep
-!data/charts/.gitkeep
-!logs/.gitkeep
-
-# ---- IDE / OS ----
+# IDE 缓存
 .idea/
 .vscode/
+*.swp
+*.swo
 .DS_Store
 Thumbs.db
 
-.workbuddy/
-logs/
+# Docker 本地挂载缓存
+docker-volume/
