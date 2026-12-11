@@ -1,4 +1,4 @@
-"""数据层：文件加载、Schema 推断、会话与元数据存储。"""
+"""数据层：文件加载、Schema 推断、多租户会话存储。"""
 
 from src.data.loader import (
     DataLoadError,
@@ -14,6 +14,7 @@ from src.data.loader import (
 )
 from src.data.session_store import (
     ChatMessage,
+    SessionRecord,
     SessionStore,
     SessionSummary,
     get_session_store,
@@ -31,6 +32,7 @@ __all__ = [
     "normalize_dataframe",
     "schema_to_prompt",
     "ChatMessage",
+    "SessionRecord",
     "SessionStore",
     "SessionSummary",
     "get_session_store",
