@@ -1,11 +1,11 @@
 """多轮上下文记忆。
 
-两层记忆：
-1. **短期窗口**：最近 N 轮原文，直接喂给 LLM，保证指代消解（"它""这个城市"）正确。
-2. **长期摘要**：超出窗口的历史由 LLM 压缩成一段摘要（无 LLM 时用截断拼接兜底），
-   避免 token 爆炸，同时保留关键结论与用户偏好。
+两层：
+1. **短期窗口**：最近 N 轮（一轮 = 一条用户 + 一条助手）原文，保证指代消解；
+2. **长期摘要**：超出窗口的历史由 LLM 压缩（无 LLM 时截断拼接兜底）。
 
-记忆本身不落库——持久化由 ``SessionStore`` 负责，本类只做「读出来 → 组织成 prompt」。
+修复旧版 D-13：``window_size`` 现在明确按**轮**计，渲染时取最近 ``2*window_size`` 条消息，
+与文档口径一致。记忆本身不落库，持久化由 ``SessionStore`` 负责。
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ SUMMARY_SYSTEM = "你是对话摘要助手，用中文精炼总结，保留关�
 SUMMARY_TEMPLATE = """请把下面的多轮对话压缩成不超过 200 字的中文摘要，保留：
 - 用户关心的分析对象与指标
 - 已经得出的关键数字结论
-- 用户明确表达的偏好或约束（如时间范围、单位、地区）
+- 用户明确表达的偏好或约束（时间范围、单位、地区）
 
 对话记录：
 {history}
@@ -30,17 +30,15 @@ SUMMARY_TEMPLATE = """请把下面的多轮对话压缩成不超过 200 字的�
 
 @dataclass
 class ConversationMemory:
-    """会话级记忆容器。"""
+    """会话级记忆容器。``window_size`` 单位为**轮**。"""
 
     session_id: str = ""
-    window_size: int = 6
+    window_size: int = 3
     max_chars: int = 2000
     summary: str = ""
     messages: list[dict[str, Any]] = field(default_factory=list)
 
-    # ------------------------------------------------------------------
     def load(self, messages: list[Any]) -> "ConversationMemory":
-        """从 ``ChatMessage`` 列表（或 dict 列表）载入历史。"""
         self.messages = [
             m.to_dict() if hasattr(m, "to_dict") else dict(m)  # type: ignore[arg-type]
             for m in (messages or [])
@@ -52,12 +50,12 @@ class ConversationMemory:
             {"role": role, "content": content, "tool_name": tool_name, "payload": payload or {}}
         )
 
-    # ------------------------------------------------------------------
     def recent(self, limit: int | None = None) -> list[dict[str, Any]]:
-        return self.messages[-(limit or self.window_size) :]
+        # 一轮两条消息，窗口按轮换算成消息条数
+        rounds = limit if limit is not None else self.window_size
+        return self.messages[-(2 * rounds):]
 
     def render(self, limit: int | None = None) -> str:
-        """渲染「摘要 + 最近窗口」的记忆文本。"""
         parts: list[str] = []
         if self.summary:
             parts.append(f"【历史摘要】{self.summary}")
@@ -74,18 +72,14 @@ class ConversationMemory:
         text = "\n".join(parts) if parts else "（无历史对话）"
         return text[: self.max_chars]
 
-    # ------------------------------------------------------------------
     def maybe_summarize(self, llm: LLMClient | None) -> None:
-        """历史超过窗口时压缩前面部分。LLM 不可用时用截断拼接兜底。"""
-        if len(self.messages) <= self.window_size:
+        if len(self.messages) <= 2 * self.window_size:
             return
-
-        overflow = self.messages[: -self.window_size]
+        overflow = self.messages[: -2 * self.window_size]
         raw = "\n".join(
             f"{'用户' if m.get('role') == 'user' else '助手'}：{str(m.get('content', ''))[:200]}"
             for m in overflow
-        )
-        raw = raw[:4000]
+        )[:4000]
 
         if llm is not None and getattr(llm, "available", False):
             try:
@@ -96,9 +90,8 @@ class ConversationMemory:
             except LLMError:
                 pass
 
-        # 降级：直接截断拼接
         merged = (self.summary + " " + raw).strip()
-        self.summary = merged[-self.max_chars :]
+        self.summary = merged[-self.max_chars:]
 
     def to_prompt(self, llm: LLMClient | None = None) -> str:
         self.maybe_summarize(llm)
